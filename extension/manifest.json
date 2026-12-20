@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "vHealth Assistant",
+  "version": "5.2",
+  "description": "vHealth Assistant — dynamically loads and injects the latest vhealth-assistant.user.js from GitHub.",
+  "permissions": [
+    "userScripts",
+    "storage",
+    "alarms",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://raw.githubusercontent.com/*",
+    "https://vhealth.saveetha.com/*",
+    "https://mias.smc.saveetha.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    },
+    "default_title": "vHealth Assistant"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

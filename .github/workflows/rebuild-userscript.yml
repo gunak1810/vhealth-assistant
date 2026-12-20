@@ -1,0 +1,34 @@
+name: Rebuild Userscript
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/**'
+      - 'extension/manifest.json'
+      - 'extension/icons/icon48.png'
+      - 'build_userscript.py'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build vhealth-assistant.user.js
+        run: python build_userscript.py
+      - name: Commit rebuilt userscript if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vhealth-assistant.user.js extension/vhealth-assistant.user.js
+          if ! git diff --cached --quiet; then
+            git commit -m "Rebuild vhealth-assistant.user.js"
+            git push
+          fi

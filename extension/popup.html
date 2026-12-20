@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>vHealth Assistant</title>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --text: #0f172a;
+            --sub: #475569;
+            --line: #e2e8f0;
+        }
+        body {
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+            width: 316px;
+            margin: 0;
+            padding: 14px;
+            background-color: var(--bg);
+            color: var(--text);
+        }
+        h3 {
+            margin: 0 0 12px 0;
+            font-size: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .title-left {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .version-badge {
+            font-size: 10.5px;
+            background: #e0e7ff;
+            color: #3730a3;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-weight: 700;
+        }
+        .card {
+            background: var(--card);
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            padding: 12px;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+            margin-bottom: 10px;
+        }
+        .section-title {
+            font-size: 10.5px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #64748b;
+            margin-bottom: 8px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .pill {
+            font-size: 10px;
+            padding: 2px 7px;
+            border-radius: 999px;
+            font-weight: 700;
+            text-transform: none;
+            letter-spacing: 0;
+        }
+        .pill.ok { background: #dcfce7; color: #166534; }
+        .pill.warn { background: #fee2e2; color: #991b1b; }
+        .pill.sync { background: #dbeafe; color: #1e40af; }
+        .meta-row {
+            font-size: 11.5px;
+            color: var(--sub);
+            line-height: 1.5;
+            margin-bottom: 8px;
+        }
+        .meta-row strong { color: var(--text); }
+        .alert {
+            display: none;
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            color: #991b1b;
+            border-radius: 8px;
+            padding: 8px 10px;
+            font-size: 11px;
+            line-height: 1.4;
+            margin-bottom: 8px;
+        }
+        .alert.show { display: block; }
+        button {
+            width: 100%;
+            padding: 9px 12px;
+            cursor: pointer;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 12.5px;
+            transition: background-color 0.15s, opacity 0.15s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+        button:disabled { opacity: 0.6; cursor: default; }
+        .btn-primary { background: var(--primary); color: #fff; }
+        .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+        .btn-secondary {
+            background: #f1f5f9;
+            color: #1e293b;
+            border: 1px solid #cbd5e1;
+            margin-top: 7px;
+        }
+        .btn-secondary:hover:not(:disabled) { background: #e2e8f0; }
+        .btn-danger {
+            background: #dc2626;
+            color: #fff;
+            margin-top: 6px;
+        }
+        .btn-danger:hover:not(:disabled) { background: #b91c1c; }
+        .links {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 11px;
+            color: var(--sub);
+            margin-top: 4px;
+        }
+        .links a {
+            color: var(--primary);
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .links a:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+    <h3>
+        <span class="title-left">
+            <img src="icons/icon48.png" alt="" width="22" height="22" style="border-radius:6px;display:block">
+            vHealth Assistant
+        </span>
+        <span id="script-ver" class="version-badge">v5.2</span>
+    </h3>
+
+    <div class="card">
+        <div class="section-title">
+            <span>GitHub Script Injector</span>
+            <span id="status-pill" class="pill sync">Checking…</span>
+        </div>
+
+        <div id="error-box" class="alert"></div>
+
+        <div id="meta-info" class="meta-row">
+            Loading script status…
+        </div>
+
+        <button id="sync-btn" class="btn-secondary">🔄 Check &amp; Update from GitHub</button>
+        <button id="ext-settings-btn" class="btn-danger" style="display:none">⚙️ Open Extension Settings</button>
+    </div>
+
+    <div class="card">
+        <div class="section-title"><span>Quick Launch</span></div>
+        <button id="open-approvals-btn" class="btn-primary">🧪 Open Lab Approvals</button>
+    </div>
+
+    <div class="links">
+        <span>Auto-sync every 15 min</span>
+        <a id="repo-link" href="#" target="_blank" rel="noopener">View GitHub Repo ↗</a>
+    </div>
+
+    <script src="popup.js"></script>
+</body>
+</html>
