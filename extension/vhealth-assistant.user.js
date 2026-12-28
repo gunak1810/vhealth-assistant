@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         vHealth Assistant
 // @namespace    https://github.com/gunak1810/vhealth-assistant
-// @version      5.2
+// @version      5.2.1
 // @description  Complete vHealth & MIAS Assistant: geolocation spoof, fast motion, anti-throttling, MIAS lab grading, patient/parameter view, dashboard modal support, group ordering, floating font scaler, and clinical diagnostics tools.
 // @author       vHealth Assistant
 // @match        https://vhealth.saveetha.com/*
@@ -394,7 +394,7 @@ console.log("✅ Console popup overrides injected successfully from external sou
     };
     window.chrome.runtime = {
       id: 'vhealth-assistant-userscript',
-      getManifest: function () { return { version: "5.2" }; },
+      getManifest: function () { return { version: "5.2.1" }; },
       getURL: function (name) {
         window.__miasExecResource(name);
         return 'data:text/javascript,';
@@ -2776,7 +2776,7 @@ async function analyzeAndSetGrade(isRetry = false, opts = {}) {
                 _pcrRows.forEach((r, i) => {
                     if (!_readOnly) r.input.style.cssText += css;
                     currentTestValues[r.label] = `${r.val} (${disp})`;
-                    if (!_readOnly) setTimeout(() => setFlagDropdown(r.input, S, r.label), i * 400);
+                    if (!_readOnly) setFlagDropdown(r.input, S, r.label); // queued one after another
                 });
                 window._miasExtraApproveDelay = _readOnly ? 0 : _pcrRows.length * 400; // let all dropdowns settle before auto-approve
                 paramsFound = Math.max(paramsFound, 1);
@@ -3098,6 +3098,70 @@ async function analyzeAndSetGrade(isRetry = false, opts = {}) {
 }
 
 
+// ---- Status dropdown (custom button + popover) ----
+// Only one list can be open at a time and every finding's own Status button also reads
+// "High"/"Normal", so changes run strictly one after another, and only entries that APPEARED
+// after opening this finding's list count as options. Otherwise one finding's status could be
+// written to another finding.
+let _miasStatusQueue = Promise.resolve();
+let _miasStatusPending = 0;
+const _miasStatusBusy = () => _miasStatusPending > 0;
+function _miasQueueStatus(job) {
+    _miasStatusPending++;
+    _miasStatusQueue = _miasStatusQueue.then(job)
+        .catch(e => { console.warn('[MIAS] Status change failed:', e); return false; })
+        .finally(() => { _miasStatusPending--; });
+    return _miasStatusQueue;
+}
+const _miasStatusText = (el) => String((el && el.textContent) || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+// Visible elements that could be a status option right now (never a finding's own Status
+// button, a report in the list, or anything inside the MIAS panel).
+function _miasStatusEntries() {
+    const WORD = /^(normal|high|low|critically high|critically low)$/;
+    return Array.from(document.querySelectorAll('[role="option"], [role="menuitem"], [role="menuitemradio"], li, button, div, span, p, a')).filter(o => {
+        if (o.children.length && !/^(LI|BUTTON|A)$/.test(o.tagName) && !o.hasAttribute('role')) return false;
+        if (!WORD.test(_miasStatusText(o))) return false;
+        if (o.closest('[aria-label$=" status"], button[aria-pressed], #mias-pv')) return false;
+        return o.offsetParent !== null;
+    });
+}
+
+// Picks `status` in the list opened by getTrigger(). stillValid() must stay true: it turns
+// false when another report is opened meanwhile, and then nothing more is clicked.
+async function _miasPickStatus(getTrigger, status, stillValid, wait) {
+    const want = String(status).trim().toLowerCase();
+    const isSet = () => _miasStatusText(getTrigger()) === want;
+    for (let attempt = 0; attempt < 3; attempt++) {
+        if (!stillValid()) return false;
+        const trigger = getTrigger();
+        if (!trigger) return false;
+        if (isSet()) return true;
+        const before = new Set(_miasStatusEntries());
+        const fresh = () => _miasStatusEntries().filter(o => !before.has(o) && o !== trigger && !trigger.contains(o));
+        trigger.click();
+        let opt = null;
+        for (let i = 0; i < 25 && !opt; i++) {
+            await wait(20);
+            if (!stillValid()) return false;
+            opt = fresh().filter(o => _miasStatusText(o) === want).pop() || null;
+        }
+        if (opt) {
+            (opt.closest('[role="option"], [role="menuitem"], [role="menuitemradio"], li, button') || opt).click();
+            for (let i = 0; i < 15; i++) {
+                await wait(15);
+                if (!stillValid()) return false;
+                if (isSet()) return true;
+            }
+        }
+        // Close only our own list, with its own button: a page-wide Escape could close the
+        // dashboard's Lab Results dialog.
+        if (fresh().length) { const t = getTrigger(); if (t) t.click(); }
+        await wait(40);
+    }
+    return stillValid() && isSet();
+}
+
 /**
  * Helper: set the Status control (Normal / High / Low / Critically ...) that belongs to THIS
  * result input. Works with a native <select>, a text input, or a custom dropdown (click the
@@ -3156,46 +3220,25 @@ function setFlagDropdown(input, status, paramName) {
         return;
     }
 
-    // 3) custom dropdown: trigger shows the current status; click it, then click the matching option
+    // 3) custom dropdown: queued, so findings on the same card never use each other's list
     const isStatusWord = (t) => /^(normal|high|low|critically high|critically low|critical)$/i.test(t.trim());
-    const trigger = Array.from(row.querySelectorAll('[role="combobox"], button, [role="button"], [aria-haspopup]'))
-        .find(el => isStatusWord(el.textContent || ''))
-        || Array.from(row.querySelectorAll('[aria-haspopup], [role="combobox"]')).pop();
-    if (!trigger) { console.warn(`⚠️ [MIAS] No status control found for ${paramName}`); return; }
-    if (trigger.textContent.trim().toLowerCase() === want) return; // already correct
-
-    const pick = (attempt) => {
-        trigger.click();
-        setTimeout(() => {
-            const usable = (o) => o && o !== trigger && o.offsetParent !== null && !trigger.contains(o);
-            const txt = (o) => String(o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
-            let options = Array.from(document.querySelectorAll('[role="option"], [role="menuitem"], [role="menuitemradio"], li, button'))
-                .filter(o => usable(o) && txt(o) === want);
-            if (!options.length) {
-                // Popovers that render options as plain elements: match a visible leaf, click its clickable ancestor.
-                options = Array.from(document.querySelectorAll('div, span, p, a'))
-                    .filter(o => usable(o) && !o.children.length && txt(o) === want)
-                    .map(o => o.closest('[role="option"], [role="menuitem"], li, button, [tabindex]') || o);
-            }
-            if (options.length) {
-                options[options.length - 1].click();
-                setTimeout(() => {
-                    if (trigger.textContent.trim().toLowerCase() === want) {
-                        console.log(`✅ [MIAS] Status for ${paramName} -> ${displayStatus}`);
-                    } else if (attempt < 2) {
-                        pick(attempt + 1);
-                    } else {
-                        console.warn(`⚠️ [MIAS] Could not confirm status "${displayStatus}" for ${paramName}`);
-                    }
-                }, 60);
-            } else if (attempt < 2) {
-                pick(attempt + 1);
-            } else {
-                console.warn(`⚠️ [MIAS] Status option "${displayStatus}" not found for ${paramName}`);
-            }
-        }, 60);
+    const getTrigger = () => {
+        const r = _findingRow(input);
+        if (!r) return null;
+        return r.querySelector('button[aria-label$=" status"], [role="combobox"][aria-label$=" status"]')
+            || Array.from(r.querySelectorAll('[role="combobox"], button, [role="button"], [aria-haspopup]')).find(el => isStatusWord(el.textContent || ''))
+            || Array.from(r.querySelectorAll('[aria-haspopup], [role="combobox"]')).pop() || null;
     };
-    pick(0);
+    if (!getTrigger()) { console.warn(`⚠️ [MIAS] No status control found for ${paramName}`); return; }
+    const reportKey = getReportKey().key, valueAtStart = input.value;
+    const stillValid = () => input.isConnected && input.value === valueAtStart && getReportKey().key === reportKey;
+    _miasQueueStatus(() => _miasPickStatus(getTrigger, displayStatus, stillValid, (ms) => new Promise(r => setTimeout(r, ms)))).then(ok => {
+        if (ok) console.log(`✅ [MIAS] Status for ${paramName} -> ${displayStatus}`);
+        else if (stillValid()) {
+            console.warn(`⚠️ [MIAS] Could not set status "${displayStatus}" for ${paramName}`);
+            showMiasToast(`⚠️ Status of ${paramName} could not be set to ${displayStatus}. Set it by hand.`, false);
+        }
+    });
 }
 
 
@@ -4403,26 +4446,6 @@ function saveUnknownTest(testName) {
         });
     }
 
-    // Finds the open popover's entry for `want`. Prefers real option roles, then falls back
-    // to any visible leaf element whose text is exactly the wanted status.
-    function findStatusOption(trigger, want) {
-        const usable = (o) => o && o !== trigger && !inPanel(o) && o.offsetParent !== null && !trigger.contains(o);
-        const byRole = Array.from(document.querySelectorAll('[role="option"], [role="menuitem"], [role="menuitemradio"], li, button'))
-            .filter(o => usable(o) && normTxt(o.textContent).toLowerCase() === want);
-        if (byRole.length) return byRole[byRole.length - 1];
-        const leaf = Array.from(document.querySelectorAll('div, span, p, a'))
-            .filter(o => usable(o) && !o.children.length && normTxt(o.textContent).toLowerCase() === want);
-        const last = leaf[leaf.length - 1];
-        return last ? (last.closest('[role="option"], [role="menuitem"], li, button, [tabindex]') || last) : null;
-    }
-
-    // Closes any open status popover so the next pick reads this control's own list.
-    function closePopovers() {
-        ['keydown', 'keyup'].forEach(t => document.dispatchEvent(
-            new KeyboardEvent(t, { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true })));
-        try { document.body.click(); } catch (e) { }
-    }
-
     async function setStatus(name, status) {
         const el = statusCtl(name);
         if (!el) return false;
@@ -4435,27 +4458,10 @@ function saveUnknownTest(testName) {
             return el.value === status;
         }
 
-        for (let attempt = 0; attempt < 3; attempt++) {
-            closePopovers();          // never pick an option out of another row's open list
-            await sleep(15);
-            el.click();               // open this control's list
-            let opt = null;
-            for (let i = 0; i < 25 && !opt; i++) {
-                await sleep(20);
-                opt = findStatusOption(el, want);
-            }
-            if (opt) {
-                opt.click();
-                for (let i = 0; i < 15; i++) {
-                    await sleep(15);
-                    if (statusValue(el).toLowerCase() === want) return true;
-                }
-            }
-            closePopovers();          // leave nothing open before retrying
-            await sleep(25);
-        }
-        console.warn('[MIAS] Could not set status "' + status + '" for ' + name);
-        return statusValue(el).toLowerCase() === want;
+        const reportKey = getReportKey().key;
+        const ok = await _miasQueueStatus(() => _miasPickStatus(() => statusCtl(name), status, () => getReportKey().key === reportKey, sleep));
+        if (!ok) console.warn('[MIAS] Could not set status "' + status + '" for ' + name);
+        return ok;
     }
 
     // Header chips of the open report: age/sex, diagnosis, ordering doctor, department.
@@ -4822,7 +4828,7 @@ function saveUnknownTest(testName) {
         const openedRow = findRow(key);
         if (!(await openReport(key, STUCK_MS))) return findRow(key) ? 'stuck (did not open)' : 'could not open';
         // Let any in-flight grading finish before writing statuses.
-        while (_miasIsAnalyzing && Date.now() < deadline) await sleep(20);
+        while ((_miasIsAnalyzing || _miasStatusBusy()) && Date.now() < deadline) await sleep(20);
         // Findings that have not appeared yet mean the report is still loading: wait, then skip.
         let now = readFindings();
         while (Object.keys(want).some(n => !now.find(x => x.name === n)) && Date.now() < deadline) {
@@ -4845,6 +4851,10 @@ function saveUnknownTest(testName) {
             }
         }
         if (typeof getReportKey === 'function' && getReportKey().key !== key) return 'report changed, stopped';
+        // Last check right before the click: nothing may still be changing statuses, and every
+        // finding must show exactly the status chosen for it.
+        const last = readFindings();
+        if (_miasIsAnalyzing || _miasStatusBusy() || needsChange(last).length || Object.keys(want).some(n => !last.find(x => x.name === n))) return 'stuck (statuses still changing)';
         const btn = approveButton();
         if (!btn) return 'Approve button not found';
         const rowBtn = openedRow && openedRow.btn;
