@@ -4719,6 +4719,55 @@ function saveUnknownTest(testName) {
         });
     }
 
+    // ---------- keep the site's hidden list short ----------
+    // The site draws every pending report (800+) and, because its rows are tied to their
+    // position, rebuilds all of them whenever one leaves: 2-3 s of frozen page per approval,
+    // and again on each of its own background refreshes. While the panel covers the site's
+    // list, the site's own search box keeps that list down to one patient. The search only
+    // filters what is already loaded, so no report is lost, and it is cleared before the
+    // original page is shown. The fetcher works in its own copy and is not affected.
+    const SLIM_MIN = 40;
+    let slimQ = '';
+    const canSlim = () => !IS_FETCHER && useFetcher && fetchStatus.ok && !showSite && !!window.__miasPvActive;
+    function markSlim(on) {
+        const root = document.getElementById('mias-pv');
+        if (root) root.classList.toggle('slim', on);   // also hides a card the site has just rebuilt
+    }
+    async function slimTo(pid) {
+        if (!canSlim() || !searchBox()) return;
+        siteTotal();                                    // remember the full count first
+        slimQ = pid;
+        markSlim(true);
+        if (searchBox().value !== pid) await searchFor(pid, 1500);
+    }
+    function slimIdle() {
+        if (!canSlim() || approverOn) return;
+        const box = searchBox();
+        if (!box) return;
+        const n = siteRowButtons().length;
+        let next = '';
+        if (!box.value) {
+            if (n <= SLIM_MIN) return;
+            next = (allRows()[0] || {}).pid || '';
+        } else {
+            if (box.value !== slimQ) return;
+            markSlim(true);
+            if (n) return;
+            // That patient has nothing left: move on to another one, or show the full list again.
+            const ids = Array.from(new Set([focusPid].concat(doneOrder, Array.from(patients.keys())).filter(Boolean)));
+            next = ids[ids.indexOf(slimQ) + 1] || '';
+        }
+        if (next) { siteTotal(); markSlim(true); }
+        slimQ = next;
+        setSearch(next);
+    }
+    function unslim(showing) {
+        markSlim(false);
+        const box = searchBox();
+        if (box && box.value && (box.value === slimQ || (showing && /^\d{10,}$/.test(box.value)))) setSearch('');
+        slimQ = '';
+    }
+
     async function runApprovals() {
         if (approverOn) return;
         approverOn = true;
@@ -4734,6 +4783,7 @@ function saveUnknownTest(testName) {
                 const out = [];
                 let requeued = false;
                 try {
+                    await slimTo(job.pid);
                     if (!allRows().some(r => r.pid === job.pid)) await ensurePatientLoaded(job.pid, 8);
                     if (!allRows().some(r => r.pid === job.pid)) {
                         // Patient not found across search/initial pages: move on to the next patient
@@ -4820,6 +4870,7 @@ function saveUnknownTest(testName) {
         } finally {
             approverOn = false;
             approving = null;
+            slimIdle();
             renderBar();
         }
     }
@@ -4842,8 +4893,8 @@ function saveUnknownTest(testName) {
         const s = document.createElement('style');
         s.id = 'mias-pv-css';
         s.textContent = [
-            '.mias-site-hidden{position:fixed !important;left:-12000px !important;top:0 !important;width:1200px !important;height:900px !important;opacity:0 !important;pointer-events:none !important}',
-            '.mias-site-hidden .hidden.lg\\:flex{display:flex !important}',
+            '.mias-site-hidden,#mias-pv.slim+*{position:fixed !important;left:-12000px !important;top:0 !important;width:1200px !important;height:900px !important;opacity:0 !important;pointer-events:none !important}',
+            '.mias-site-hidden .hidden.lg\\:flex,#mias-pv.slim+* .hidden.lg\\:flex{display:flex !important}',
             '#mias-pv{--pv-card:var(--surface-card,#fff);--pv-alt:var(--surface-alt,#f4f7fb);--pv-head:var(--surface-primary,#eff6ff);--pv-elev:var(--surface-elevated,#eef2f9);--pv-text:var(--text-primary,#0f172a);--pv-sub:var(--text-secondary,#475569);--pv-muted:var(--text-muted,#94a3b8);--pv-line:var(--border-subtle,#e5eaf2);--pv-line2:var(--border-default,#cfd9e6);--pv-input:var(--surface-input,#fff);--pv-link:var(--text-link,#2563eb);--pv-shadow:0 4px 16px rgba(15,23,42,.07);--c-green:#15803d;--c-amber:#b45309;--c-red:#b91c1c;--c-indigo:#4338ca;--c-cyan:#0e7490;--c-pink:#be185d;--c-violet:#6d28d9;--c-teal:#0f766e;--c-rose:#be123c}',
             'html.theme-dark #mias-pv{--pv-alt:var(--surface-alt,#0f172a);--pv-elev:var(--surface-elevated,#1e293b);--pv-shadow:0 4px 20px rgba(0,0,0,.4);--c-green:#4ade80;--c-amber:#fbbf24;--c-red:#f87171;--c-indigo:#a5b4fc;--c-cyan:#67e8f9;--c-pink:#f9a8d4;--c-violet:#c4b5fd;--c-teal:#5eead4;--c-rose:#fda4af}',
             '#mias-pv{font:11px system-ui,-apple-system,sans-serif;color:var(--pv-text);margin:0 auto;max-width:calc(1200px / var(--pv-zoom,1));width:100%;zoom:var(--pv-zoom,1);overflow-y:auto;overscroll-behavior:contain;scroll-padding-top:var(--pv-bar-h,64px);padding:2px 6px 10px;box-sizing:border-box}',
@@ -5834,6 +5885,7 @@ function saveUnknownTest(testName) {
     }
 
     function setSiteVisible(v) {
+        if (v) unslim(true);
         showSite = v;
         window.__miasPvActive = !v;
         const card = siteCard();
@@ -5959,6 +6011,7 @@ function saveUnknownTest(testName) {
         current = null;
         focusPid = null;
         knownTotal = 0;
+        slimQ = '';
         approvedCount = 0;
         extraAhead = 0;
         query = '';
@@ -5997,6 +6050,7 @@ function saveUnknownTest(testName) {
         const scope = findApprovalsScope();
         let root = document.getElementById('mias-pv');
         if (scope && !onPendingTab(scope)) {
+            unslim();
             if (root) root.style.display = 'none';
             const c = (root && root.nextElementSibling) || siteCard();
             if (c) c.classList.remove('mias-site-hidden');
@@ -6007,6 +6061,7 @@ function saveUnknownTest(testName) {
             if (bk) bk.remove();
             return;
         }
+        slimIdle();
         let card = root && root.isConnected ? root.nextElementSibling : null;
         const abNow = approveButton();
         if (!card || !card.isConnected || (abNow && !card.contains(abNow))) card = siteCard();
@@ -6281,7 +6336,11 @@ function saveUnknownTest(testName) {
                 reports: rows.map(r => ({ key: r.key, title: r.title, flag: r.flag })), results: res
             });
         }
-        for (let i = 0; i < 240 && !siteRowButtons().length; i++) await sleep(150);  // wait for the list
+        for (let i = 0; i < 240 && !siteRowButtons().length; i++) {  // wait for the list
+            const sb = searchBox();
+            if (sb && sb.value) setSearch('');   // a search the site restored could hide every report
+            await sleep(150);
+        }
         disc();
         status(null);
         let lastTotal = 0, lastPrio = '';

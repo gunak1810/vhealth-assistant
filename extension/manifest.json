@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "vHealth Assistant",
-  "version": "5.2.1",
+  "version": "5.2.2",
   "description": "vHealth Assistant — dynamically loads and injects the latest vhealth-assistant.user.js from GitHub.",
   "permissions": [
     "userScripts",
